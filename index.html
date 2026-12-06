@@ -46,9 +46,9 @@
                         </div>
                     </div>
 
-                    <!-- Bouton Ajouter mobile en haut -->
+                    <!-- Bouton Ajouter mobile -->
                     <button onclick="openModal()" class="sm:hidden bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-sm transition flex items-center gap-1">
-                        + Objectif
+                        + Objectif / Réel
                     </button>
                 </div>
 
@@ -62,7 +62,7 @@
 
                 <!-- Bouton Ajouter Desktop -->
                 <button onclick="openModal()" class="hidden sm:flex bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-sm transition items-center gap-1.5">
-                    + Ajouter mon objectif
+                    + Saisir / Modifier
                 </button>
             </div>
         </header>
@@ -93,7 +93,7 @@
     <div id="runner-modal" class="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 hidden flex items-center justify-center p-4 overflow-y-auto">
         <div class="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 relative border border-gray-100 my-auto">
             <div class="flex items-center justify-between mb-4">
-                <h2 id="form-title" class="text-base font-bold text-gray-900">Ajouter votre objectif</h2>
+                <h2 id="form-title" class="text-base font-bold text-gray-900">Saisir ou Modifier un résultat</h2>
                 <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 text-xl font-bold px-2 py-1">&times;</button>
             </div>
 
@@ -115,17 +115,25 @@
                     </select>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-semibold uppercase text-gray-600 mb-1">Choix de l'objectif de temps</label>
+                <!-- Section Objectif Cible -->
+                <div class="border-t border-gray-100 pt-3">
+                    <label class="block text-xs font-bold uppercase text-amber-600 mb-1">1. Objectif visé</label>
                     <select id="runner-time-choice" onchange="toggleCustomTime()" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm bg-white mb-2">
                         <!-- Options dynamiques -->
                     </select>
+
+                    <div id="custom-time-container" class="hidden">
+                        <label class="block text-[11px] text-gray-500 mb-1">Temps exact visé (ex: 48:30)</label>
+                        <input type="text" id="runner-custom-time" placeholder="Ex: 48:30" 
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm">
+                    </div>
                 </div>
 
-                <div id="custom-time-container" class="hidden">
-                    <label class="block text-xs font-semibold uppercase text-gray-600 mb-1">Temps exact (HH:MM:SS ou MM:SS)</label>
-                    <input type="text" id="runner-custom-time" placeholder="Ex: 48:30" 
-                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500 text-sm">
+                <!-- Section Temps Réel (Optionnel) -->
+                <div class="border-t border-gray-100 pt-3">
+                    <label class="block text-xs font-bold uppercase text-emerald-600 mb-1">2. Temps Réel réalisé <span class="text-gray-400 font-normal">(optionnel)</span></label>
+                    <input type="text" id="runner-actual-time" placeholder="Ex: 47:15 (laisser vide si pas encore couru)" 
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
                 </div>
 
                 <div class="flex gap-2 pt-2">
@@ -156,7 +164,6 @@
         let currentRace = 'Run4them 2026';
         let runnersData = [];
 
-        // Ajout de l'option "Finisher" dans les presets
         const timePresets = {
             '5 km': [
                 { label: '25:00 (5:00 /km)', value: '25:00' },
@@ -244,6 +251,7 @@
         }
 
         function parseTimeToSeconds(timeStr) {
+            if (!timeStr || timeStr === 'Finisher') return 0;
             const parts = timeStr.split(':').map(Number);
             if (parts.length === 3) {
                 return parts[0] * 3600 + parts[1] * 60 + parts[2];
@@ -251,6 +259,15 @@
                 return parts[0] * 60 + parts[1];
             }
             return 0;
+        }
+
+        function computePace(timeStr, distKm) {
+            const secs = parseTimeToSeconds(timeStr);
+            if (secs === 0) return '-';
+            const paceSec = Math.round(secs / distKm);
+            const pMins = Math.floor(paceSec / 60);
+            const pSecs = paceSec % 60;
+            return `${pMins}:${pSecs < 10 ? '0' : ''}${pSecs} /km`;
         }
 
         function openModal() {
@@ -269,37 +286,29 @@
             const name = document.getElementById('runner-name').value.trim();
             const distance = document.getElementById('runner-distance').value;
             const timeChoice = document.getElementById('runner-time-choice').value;
+            const actualTimeInput = document.getElementById('runner-actual-time').value.trim();
             
-            let finalTime = '';
-            let paceDisplay = '-';
+            let targetTime = '';
 
             if (timeChoice === 'custom') {
-                finalTime = document.getElementById('runner-custom-time').value.trim();
-                if (!finalTime) {
-                    alert('Veuillez saisir un temps exact.');
+                targetTime = document.getElementById('runner-custom-time').value.trim();
+                if (!targetTime) {
+                    alert('Veuillez saisir un temps objectif exact.');
                     return;
                 }
             } else {
-                finalTime = timeChoice.split(' ')[0];
+                targetTime = timeChoice.split(' ')[0];
             }
 
-            // Si c'est "Finisher", pas de calcul d'allure
-            if (finalTime !== 'Finisher') {
-                const distKm = parseDistanceKm(distance);
-                const totalSeconds = parseTimeToSeconds(finalTime);
-                if (totalSeconds > 0) {
-                    const paceSec = Math.round(totalSeconds / distKm);
-                    const pMins = Math.floor(paceSec / 60);
-                    const pSecs = paceSec % 60;
-                    paceDisplay = `${pMins}:${pSecs < 10 ? '0' : ''}${pSecs} /km`;
-                }
-            }
+            const distKm = parseDistanceKm(distance);
+            const paceDisplay = computePace(targetTime, distKm);
 
             const payload = {
                 name: name,
                 distance: distance,
-                time: finalTime,
+                time: targetTime,
                 pace_type: paceDisplay,
+                actual_time: actualTimeInput || null,
                 race: currentRace
             };
 
@@ -330,7 +339,8 @@
             document.getElementById('runner-id').value = runner.id;
             document.getElementById('runner-name').value = runner.name;
             document.getElementById('runner-distance').value = runner.distance;
-            
+            document.getElementById('runner-actual-time').value = runner.actual_time || '';
+
             updateTimeChoices();
 
             const select = document.getElementById('runner-time-choice');
@@ -345,7 +355,7 @@
 
             toggleCustomTime();
 
-            document.getElementById('form-title').innerText = "Modifier l'objectif";
+            document.getElementById('form-title').innerText = "Modifier l'objectif ou le résultat";
             document.getElementById('submit-btn').innerText = "Mettre à jour";
             document.getElementById('runner-modal').classList.remove('hidden');
         }
@@ -367,7 +377,7 @@
         function resetForm() {
             document.getElementById('runner-form').reset();
             document.getElementById('runner-id').value = '';
-            document.getElementById('form-title').innerText = "Ajouter votre objectif";
+            document.getElementById('form-title').innerText = "Saisir ou Modifier un résultat";
             document.getElementById('submit-btn').innerText = "Enregistrer";
             updateTimeChoices();
         }
@@ -386,33 +396,48 @@
                 return;
             }
 
-            container.innerHTML = filtered.map(r => `
-                <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between gap-3 transition hover:border-amber-300">
-                    <div class="space-y-1">
-                        <div class="flex items-center gap-2">
-                            <span class="font-bold text-gray-900 text-base">${escapeHtml(r.name)}</span>
-                            <span class="px-2 py-0.5 bg-amber-50 text-amber-800 rounded text-[11px] font-semibold">${r.distance}</span>
+            container.innerHTML = filtered.map(r => {
+                const hasActual = r.actual_time && r.actual_time.trim() !== '';
+                const distKm = parseDistanceKm(r.distance);
+                const actualPace = hasActual ? computePace(r.actual_time, distKm) : null;
+
+                return `
+                    <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between gap-3 transition hover:border-amber-300">
+                        <div class="space-y-1">
+                            <div class="flex items-center gap-2">
+                                <span class="font-bold text-gray-900 text-base">${escapeHtml(r.name)}</span>
+                                <span class="px-2 py-0.5 bg-amber-50 text-amber-800 rounded text-[11px] font-semibold">${r.distance}</span>
+                            </div>
+                            <div class="text-xs text-gray-500 flex flex-col gap-0.5">
+                                <span>Allure cible : <strong class="text-gray-700">${r.pace_type || '-'}</strong></span>
+                                ${hasActual ? `<span>Allure réelle : <strong class="text-emerald-700">${actualPace}</strong></span>` : ''}
+                            </div>
                         </div>
-                        <div class="text-xs text-gray-500 flex items-center gap-3">
-                            <span>Allure : <strong class="text-gray-700">${r.pace_type || '-'}</strong></span>
+
+                        <div class="flex items-center gap-4">
+                            <div class="text-right flex flex-col items-end">
+                                <div class="text-[10px] text-gray-400 uppercase font-semibold">Obj. ${r.time}</div>
+                                ${hasActual ? `
+                                    <div class="text-base font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 mt-0.5">
+                                        ⏱️ ${r.actual_time}
+                                    </div>
+                                ` : `
+                                    <div class="text-lg font-extrabold text-gray-900">${r.time}</div>
+                                `}
+                            </div>
+
+                            <div class="flex flex-col gap-1 border-l border-gray-100 pl-3">
+                                <button onclick="editRunner('${r.id}')" title="Modifier / Ajouter Réel" class="p-1 text-gray-400 hover:text-amber-600 transition">
+                                    ✏️
+                                </button>
+                                <button onclick="deleteRunner('${r.id}')" title="Supprimer" class="p-1 text-gray-400 hover:text-red-600 transition">
+                                    🗑️
+                                </button>
+                            </div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-4">
-                        <div class="text-right">
-                            <div class="text-xs text-gray-400 uppercase font-medium">Temps</div>
-                            <div class="text-lg font-extrabold text-gray-900">${r.time}</div>
-                        </div>
-                        <div class="flex flex-col gap-1 border-l border-gray-100 pl-3">
-                            <button onclick="editRunner('${r.id}')" title="Modifier" class="p-1 text-gray-400 hover:text-amber-600 transition">
-                                ✏️
-                            </button>
-                            <button onclick="deleteRunner('${r.id}')" title="Supprimer" class="p-1 text-gray-400 hover:text-red-600 transition">
-                                🗑️
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
         function escapeHtml(str) {
